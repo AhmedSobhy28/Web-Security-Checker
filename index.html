@@ -172,8 +172,7 @@
             dirLoading.classList.remove('hidden');
 
             try {
-                const response = await fetch(`https://web-security-checker-sable.vercel.app/scan?url=${encodeURIComponent(urlInput)}`);
-                const data = await response.json();
+                const response = await fetch(`https://web-security-checker-sable.vercel.app/scan?url=${encodeURIComponent(urlInput)}`);                const data = await response.json();
                 
                 reportData = data;
 
