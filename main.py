@@ -1,7 +1,10 @@
 import argparse
 import sys
 from colorama import init, Fore, Style
-from core.recon import get_ip, scan_ports
+from urllib.parse import urlsplit
+
+from core.netguard import BlockedTarget, clean_target, public_ip
+from core.recon import scan_ports
 from core.scanner import check_security_headers, brute_force_directories
 
 # تفعيل المكتبة عشان الألوان ترجع لطبيعتها بعد كل سطر (مهم جداً)
@@ -22,8 +25,13 @@ def main():
     print_banner()
     print(Fore.BLUE + f"[*] Starting scan for: {target_url}\n")
 
-    ip_address = get_ip(target_url)
-    
+    try:
+        target_url = clean_target(target_url)
+        ip_address = public_ip(urlsplit(target_url).hostname or "")
+    except BlockedTarget as exc:
+        print(Fore.RED + f"[-] {exc}")
+        sys.exit(1)
+
     if ip_address:
         print(Fore.GREEN + f"[+] Target IP Address: {ip_address}")
         
