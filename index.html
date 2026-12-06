@@ -94,7 +94,7 @@
             </div>
 
             <!-- الكروت متنسقة عشان تكون نفس الطول (h-full) -->
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
+            <div id="cards" class="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
                 
                 <!-- Target Info -->
                 <div class="p-6 rounded-xl cyber-border cyber-card flex flex-col h-full">
@@ -209,6 +209,7 @@
 
                 loading.classList.add('hidden');
                 results.classList.remove('hidden');
+                document.getElementById('cards').classList.remove('hidden');
                 downloadBtn.classList.remove('hidden');
 
                 document.getElementById('resIp').innerText = data.ip_address || "N/A";
@@ -264,6 +265,7 @@
             } catch (error) {
                 loading.classList.add('hidden');
                 results.classList.remove('hidden');
+                document.getElementById('cards').classList.add('hidden');
                 const banner = document.getElementById('statusBanner');
                 banner.className = "p-4 rounded-lg mb-8 text-center text-xl font-bold uppercase tracking-widest shadow-lg bg-yellow-900/30 text-yellow-300 border border-yellow-500/50";
                 banner.innerText = "NOT CHECKED: " + (error.message || "The scanner could not be reached.");
