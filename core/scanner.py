@@ -1,5 +1,6 @@
 import concurrent.futures
 import os
+import secrets
 from urllib.parse import urljoin, urlsplit
 
 import requests
@@ -72,37 +73,112 @@ def check_security_headers(url, allowed_ports=None):
     return None
 
 
+# A path that cannot exist, used as the control for the path check.
+BASELINE_PREFIX = "__not-a-real-path-"
+# A candidate has to differ from the control by its status, or by at least this
+# much of the larger body, before it counts as a page that really answered.
+SIZE_TOLERANCE = 0.25
+MIN_SIZE_DIFFERENCE = 200
+
+
+def _fetch_probe(target):
+    """Status, body size and redirect target for one URL, without following it."""
+    try:
+        answer = requests.get(
+            target,
+            timeout=TIMEOUT,
+            allow_redirects=False,
+            headers={
+                "User-Agent": USER_AGENT,
+                # The control path is random, but a cache must not answer for it.
+                "Cache-Control": "no-cache",
+                "Pragma": "no-cache",
+            },
+            stream=True,
+        )
+    except requests.RequestException:
+        return None
+
+    try:
+        body = answer.raw.read(1024 * 1024, decode_content=True) or b""
+        return {
+            "status": answer.status_code,
+            "size": len(body),
+            "location": answer.headers.get("Location", ""),
+        }
+    except requests.RequestException:
+        return None
+    finally:
+        answer.close()
+
+
+def _differs_from(candidate, baseline):
+    """True when a path answered with something other than the control page."""
+    if candidate["status"] != baseline["status"]:
+        return True
+    if candidate["status"] >= 400:
+        # Two different not-found pages are both not found.
+        return False
+    return abs(candidate["size"] - baseline["size"]) > max(
+        MIN_SIZE_DIFFERENCE, SIZE_TOLERANCE * max(candidate["size"], baseline["size"])
+    )
+
+
 def brute_force_directories(url):
-    """Paths from the short wordlist that exist on the target."""
+    """Which common paths answer differently from a path that cannot exist.
+
+    The control path decides what "this page does not exist" looks like on this
+    site. A site that answers unknown paths with its normal page (a soft 404)
+    makes the whole check meaningless, and that is reported instead of a list.
+    """
     wordlist = os.path.join(os.path.dirname(__file__), "..", "data", "common_dirs.txt")
     if not os.path.exists(wordlist):
-        return []
+        return {"paths": [], "soft_404": False, "baseline": None,
+                "note": "The path list is missing on this server, so nothing was checked."}
 
     with open(wordlist, encoding="utf-8") as handle:
         paths = [line.strip() for line in handle if line.strip() and not line.startswith("#")]
     if not paths:
-        return []
+        return {"paths": [], "soft_404": False, "baseline": None,
+                "note": "The path list is empty, so nothing was checked."}
 
     base = url.rstrip("/")
+    control_path = f"/{BASELINE_PREFIX}{secrets.token_hex(8)}"
+    baseline = _fetch_probe(base + control_path)
+    if baseline is None:
+        return {"paths": [], "soft_404": False, "baseline": None,
+                "note": "The site did not answer the control request, so the paths were not checked."}
+
+    if 200 <= baseline["status"] < 400:
+        return {
+            "paths": [],
+            "soft_404": True,
+            "baseline": {"path": control_path, **baseline},
+            "note": "This site answers a path that does not exist with a normal page "
+                    "(a soft 404), so this check cannot tell whether any of these paths really exist.",
+        }
 
     def probe(path):
-        target = f"{base}/{path}"
-        try:
-            answer = requests.head(target, timeout=TIMEOUT, allow_redirects=False,
-                                   headers={"User-Agent": USER_AGENT})
-            if answer.status_code in (405, 501):
-                answer = requests.get(target, timeout=TIMEOUT, allow_redirects=False,
-                                      headers={"User-Agent": USER_AGENT}, stream=True)
-                answer.close()
-            if answer.status_code in EXISTING_STATUS:
-                return target
-        except requests.RequestException:
+        answer = _fetch_probe(f"{base}/{path}")
+        if answer is None or not _differs_from(answer, baseline):
             return None
-        return None
+        return {
+            "path": f"/{path}",
+            "status": answer["status"],
+            "size": answer["size"],
+            "location": answer["location"],
+        }
 
     found = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         for result in pool.map(probe, paths):
             if result:
                 found.append(result)
-    return found
+    found.sort(key=lambda item: item["path"])
+
+    return {
+        "paths": found,
+        "soft_404": False,
+        "baseline": {"path": control_path, **baseline},
+        "note": "" if found else "No common path answered differently from the site's not-found page.",
+    }
