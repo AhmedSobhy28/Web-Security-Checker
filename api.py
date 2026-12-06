@@ -1,11 +1,4 @@
-"""FastAPI wrapper around the scanner.
-
-Two things a public deployment of a tool like this needs:
-
-* it refuses private and loopback targets, so nobody can use it as a probe
-  into the network it runs on (see core/netguard.py);
-* it rate limits by caller, so one visitor cannot use it to hammer a site.
-"""
+"""FastAPI wrapper around the scanner. Private targets are refused and callers are rate limited."""
 
 import os
 import time
@@ -21,8 +14,7 @@ from core.scanner import brute_force_directories, check_security_headers
 
 app = FastAPI(title="Web Security Checker API", version="1.1.0")
 
-# Only the pages that actually host the front end may call the API from a
-# browser. Add your own origin through the ALLOWED_ORIGINS environment variable.
+# Only the pages that host the front end may call the API from a browser.
 ALLOWED_ORIGINS = [
     origin.strip()
     for origin in os.environ.get(
@@ -46,8 +38,7 @@ WINDOW_SECONDS = 60
 LIMITS = {"scan": 10, "bruteforce": 5}
 _hits = defaultdict(deque)
 
-# The header check is a website check, so it stays on the web ports unless the
-# deployment says otherwise.
+# The header check stays on the web ports unless the deployment says otherwise.
 ALLOWED_PORTS = {
     int(port) for port in os.environ.get("ALLOWED_PORTS", "80,443").split(",") if port.strip().isdigit()
 }
@@ -155,14 +146,12 @@ def scan_target(url: str, request: Request):
 def brute_force_target(url: str, request: Request):
     rate_limit(request, "bruteforce")
     target = target_or_400(url)
-    # Same rule as the scan: the host has to be a public address before we
-    # send it any request, so the path check cannot be pointed at this network.
+    # The host has to be public before any request goes out.
     address_or_400(target)
     result = brute_force_directories(target)
     return {
         "status": "success",
         "target_url": target,
-        # Kept for the older front end, which still reads this field.
         "hidden_directories": [
             item["path"] for item in result["paths"] if 200 <= item["status"] < 300
         ],
