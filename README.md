@@ -1,34 +1,65 @@
-# 🛡️ Advanced Web Security Scanner
+# Web Security Checker
 
-![Python](https://img.shields.io/badge/Python-3.x-blue?style=for-the-badge&logo=python)
-![FastAPI](https://img.shields.io/badge/FastAPI-005571?style=for-the-badge&logo=fastapi)
-![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-38B2AC?style=for-the-badge&logo=tailwind-css)
+A small web-security scanner: give it a site and it reports the security headers that
+are missing, the common ports that answer, and the usual admin/backup paths that exist.
+There is a command-line version and a FastAPI backend for the web front end.
 
-A Full-Stack automated vulnerability and network analysis tool designed to perform rapid security assessments on web applications.
+**Live front end:** https://ahmedsobhy.vercel.app/Web-Security-Checker/index.html
+**API:** https://web-security-checker-sable.vercel.app/ (docs at `/docs`)
 
-## ✨ Features
-* **Network Reconnaissance:** Extracts IP addresses, scans common open ports, and performs Banner Grabbing.
-* **HTTP Security Analysis:** Detects missing security headers (e.g., HSTS, X-Frame-Options, CSP) to prevent XSS and Clickjacking.
-* **Async Directory Brute-forcing:** Discovers hidden paths and directories seamlessly in the background without blocking the UI.
-* **Cyberpunk UI:** A responsive, terminal-inspired web interface built with Tailwind CSS.
-* **Exportable Reports:** Generates and downloads detailed JSON security reports.
+## What it checks
 
-## 🚀 Installation & Setup
+- **Security headers:** `Strict-Transport-Security`, `Content-Security-Policy`,
+  `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`.
+  `X-XSS-Protection` is deliberately not reported: current browsers ignore it.
+- **Ports:** a short list of common ports (21, 22, 23, 25, 53, 80, 110, 443, 3306, 3389)
+  with the first banner line when the port speaks HTTP.
+- **Paths:** the short wordlist in `data/common_dirs.txt`. A path counts as existing on
+  200, 204, 301, 302, 307, 308, 401 or 403, because a 403 usually means "there, but closed".
 
-1. **Clone the repository:**
-   ```bash
-   git clone [https://github.com/ahmedsobhy28/Web-Security-Checker.git](https://github.com/ahmedsobhy28/Web-Security-Checker.git)
-   cd Web-Security-Checker
+## Safety rules built in
 
-## Install dependencies:
+A scanner that anyone can point at anything is an open door, so the API refuses to be one:
+
+- **No private targets.** Host names are resolved first and loopback, private, link-local,
+  multicast and reserved addresses are refused, so the service cannot be used to probe the
+  network it runs on or a cloud metadata endpoint (`core/netguard.py`).
+- **http and https only**, no credentials inside the URL, length capped.
+- **Rate limits per caller:** 10 scans and 5 directory scans a minute.
+- **CORS allowlist:** only the hosting pages listed in `ALLOWED_ORIGINS` may call it from a browser.
+- **A site that does not answer is reported as "not checked"**, never as "secure".
+
+## Run it locally
+
+```bash
 pip install -r requirements.txt
 
-## Run the API Backend:
-python -m uvicorn api:app --reload
+# API
+python -m uvicorn api:app --reload     # http://127.0.0.1:8000/docs
 
-## System Architect
-* Ahmed Sobhy
+# command line
+python main.py -u https://example.com
+```
 
-* Portfolio: ahmedsobhy28.github.io/portfolio
+Serve `index.html` from any static server to use the front end; it calls the deployed API.
+To point it at a local API, change the two `fetch` URLs in `index.html`.
 
-* GitHub: @ahmedsobhy28"# Web-Security-Checker" 
+`ALLOWED_ORIGINS` (comma-separated) replaces the default list of allowed browser origins.
+
+## Files
+
+- `api.py` FastAPI routes, rate limiting, CORS
+- `core/netguard.py` target validation and public-address check
+- `core/recon.py` address lookup and port scan
+- `core/scanner.py` header check and directory probing
+- `main.py` command-line version
+- `index.html` the terminal-style front end
+
+## Limits
+
+Only the checks above, on a short port list and a 7-line wordlist: it is a teaching tool,
+not a replacement for a real assessment. Only scan sites you own or are allowed to test.
+
+## Author
+
+Ahmed Sobhy, [portfolio](https://ahmedsobhy28.github.io/portfolio-redesign/).

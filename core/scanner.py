@@ -1,75 +1,69 @@
-import requests
-import os
 import concurrent.futures
-from colorama import Fore
+import os
+
+import requests
+
+USER_AGENT = (
+    "AhmedSobhy-WebSecurityChecker/1.1 "
+    "(+https://github.com/AhmedSobhy28/Web-Security-Checker)"
+)
+
+# X-XSS-Protection is ignored by every current browser (and can make things
+# worse), so it is not reported as a missing control any more.
+SECURITY_HEADERS = [
+    "Strict-Transport-Security",
+    "Content-Security-Policy",
+    "X-Frame-Options",
+    "X-Content-Type-Options",
+    "Referrer-Policy",
+    "Permissions-Policy",
+]
+
+# A path that answers with one of these exists, even when it is not readable.
+EXISTING_STATUS = {200, 204, 301, 302, 307, 308, 401, 403}
+
 
 def check_security_headers(url):
-    print(Fore.BLUE + "\n[*] Checking HTTP Security Headers...")
-    
-    headers_to_check = [
-        "Strict-Transport-Security", 
-        "X-Frame-Options",           
-        "X-Content-Type-Options",    
-        "Content-Security-Policy",   
-        "X-XSS-Protection"           
-    ]
-    missing_headers = []
-    
+    """Missing header names, or None when the site did not answer at all."""
     try:
-        response = requests.get(url, timeout=5)
-        server_headers = response.headers
-        
-        for header in headers_to_check:
-            if header.lower() not in (h.lower() for h in server_headers):
-                missing_headers.append(header)
-        
-        if missing_headers:
-            print(Fore.RED + "[-] Vulnerability Found: Missing Security Headers!")
-            for h in missing_headers:
-                print(Fore.RED + f"    [!] Missing: {h}")
-        else:
-            print(Fore.GREEN + "[+] All basic security headers are present. Good job!")
-            
-        return missing_headers
-        
-    except requests.RequestException as e:
-        print(Fore.RED + f"[-] Failed to connect to the website for header checking: {e}")
+        response = requests.get(url, timeout=8, headers={"User-Agent": USER_AGENT})
+    except requests.RequestException:
         return None
 
+    present = {name.lower() for name in response.headers}
+    return [header for header in SECURITY_HEADERS if header.lower() not in present]
+
+
 def brute_force_directories(url):
-    print(Fore.BLUE + "\n[*] Starting Directory Brute-forcing...")
-    
-    wordlist_path = os.path.join(os.path.dirname(__file__), '..', 'data', 'common_dirs.txt')
-    found_dirs = []
-    
-    if not os.path.exists(wordlist_path):
-        print(Fore.RED + "[-] Wordlist not found at: data/common_dirs.txt")
-        return found_dirs
+    """Paths from the short wordlist that exist on the target."""
+    wordlist = os.path.join(os.path.dirname(__file__), "..", "data", "common_dirs.txt")
+    if not os.path.exists(wordlist):
+        return []
 
-    with open(wordlist_path, 'r') as file:
-        directories = [line.strip() for line in file if line.strip()]
+    with open(wordlist, encoding="utf-8") as handle:
+        paths = [line.strip() for line in handle if line.strip() and not line.startswith("#")]
+    if not paths:
+        return []
 
-    print(Fore.BLUE + f"[*] Loaded {len(directories)} paths to test.")
+    base = url.rstrip("/")
 
-    def check_url(directory):
-        target = f"{url.rstrip('/')}/{directory}"
+    def probe(path):
+        target = f"{base}/{path}"
         try:
-            response = requests.get(target, timeout=3)
-            if response.status_code == 200:
+            answer = requests.head(target, timeout=5, allow_redirects=False,
+                                   headers={"User-Agent": USER_AGENT})
+            if answer.status_code in (405, 501):
+                answer = requests.get(target, timeout=5, allow_redirects=False,
+                                      headers={"User-Agent": USER_AGENT}, stream=True)
+            if answer.status_code in EXISTING_STATUS:
                 return target
-            return None
         except requests.RequestException:
             return None
+        return None
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
-        futures = {executor.submit(check_url, directory): directory for directory in directories}
-        for future in concurrent.futures.as_completed(futures):
-            result = future.result()
+    found = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        for result in pool.map(probe, paths):
             if result:
-                found_dirs.append(result)
-                print(Fore.GREEN + f"    [+] Found: {result}")
-
-    if not found_dirs:
-        print(Fore.YELLOW + "[-] No hidden directories found from the basic list.")
-        
-    return found_dirs
+                found.append(result)
+    return found
