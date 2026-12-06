@@ -1,7 +1,10 @@
 import concurrent.futures
 import os
+from urllib.parse import urljoin, urlsplit
 
 import requests
+
+from core.netguard import BlockedTarget, clean_target, public_ip
 
 USER_AGENT = (
     "AhmedSobhy-WebSecurityChecker/1.1 "
@@ -22,16 +25,51 @@ SECURITY_HEADERS = [
 # A path that answers with one of these exists, even when it is not readable.
 EXISTING_STATUS = {200, 204, 301, 302, 307, 308, 401, 403}
 
+MAX_REDIRECTS = 3
+# (connect, read) seconds. The read timeout is per chunk, so the body is never
+# downloaded at all: the request is streamed and closed after the headers.
+TIMEOUT = (3, 5)
 
-def check_security_headers(url):
-    """Missing header names, or None when the site did not answer at all."""
-    try:
-        response = requests.get(url, timeout=8, headers={"User-Agent": USER_AGENT})
-    except requests.RequestException:
-        return None
 
-    present = {name.lower() for name in response.headers}
-    return [header for header in SECURITY_HEADERS if header.lower() not in present]
+def checked_hop(url, allowed_ports=None):
+    """Validate one URL before the scanner talks to it."""
+    target = clean_target(url, allowed_ports=allowed_ports)
+    public_ip(urlsplit(target).hostname)
+    return target
+
+
+def check_security_headers(url, allowed_ports=None):
+    """Missing header names, or None when the site did not answer at all.
+
+    Redirects are followed by hand, at most three, and every hop is validated
+    again: a public site that redirects to 127.0.0.1 or to a cloud metadata
+    address must not turn the scanner into a proxy into its own network.
+    Raises BlockedTarget when a redirect points somewhere that is not scanned.
+    """
+    current = url
+    for _ in range(MAX_REDIRECTS + 1):
+        try:
+            response = requests.get(
+                current,
+                timeout=TIMEOUT,
+                headers={"User-Agent": USER_AGENT},
+                stream=True,
+                allow_redirects=False,
+            )
+        except requests.RequestException:
+            return None
+
+        with response:
+            if response.is_redirect:
+                location = response.headers.get("Location", "")
+                if not location:
+                    return None
+                current = checked_hop(urljoin(current, location), allowed_ports)
+                continue
+            present = {name.lower() for name in response.headers}
+            return [header for header in SECURITY_HEADERS if header.lower() not in present]
+
+    return None
 
 
 def brute_force_directories(url):
@@ -50,11 +88,12 @@ def brute_force_directories(url):
     def probe(path):
         target = f"{base}/{path}"
         try:
-            answer = requests.head(target, timeout=5, allow_redirects=False,
+            answer = requests.head(target, timeout=TIMEOUT, allow_redirects=False,
                                    headers={"User-Agent": USER_AGENT})
             if answer.status_code in (405, 501):
-                answer = requests.get(target, timeout=5, allow_redirects=False,
+                answer = requests.get(target, timeout=TIMEOUT, allow_redirects=False,
                                       headers={"User-Agent": USER_AGENT}, stream=True)
+                answer.close()
             if answer.status_code in EXISTING_STATUS:
                 return target
         except requests.RequestException:

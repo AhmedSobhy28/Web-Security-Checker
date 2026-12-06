@@ -10,6 +10,7 @@ Two things a public deployment of a tool like this needs:
 import os
 import time
 from collections import defaultdict, deque
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -45,12 +46,32 @@ WINDOW_SECONDS = 60
 LIMITS = {"scan": 10, "bruteforce": 5}
 _hits = defaultdict(deque)
 
+# The header check is a website check, so it stays on the web ports unless the
+# deployment says otherwise.
+ALLOWED_PORTS = {
+    int(port) for port in os.environ.get("ALLOWED_PORTS", "80,443").split(",") if port.strip().isdigit()
+}
+
+
+def client_address(request: Request) -> str:
+    """The caller as the platform reports it.
+
+    A client can add its own entries to X-Forwarded-For, and the left-most entry
+    is the one it controls, so the right-most entry (the one the edge proxy
+    appended) is used, and X-Real-IP when the platform sets it.
+    """
+    real = (request.headers.get("x-real-ip") or "").strip()
+    if real:
+        return real
+    forwarded = [part.strip() for part in (request.headers.get("x-forwarded-for") or "").split(",") if part.strip()]
+    if forwarded:
+        return forwarded[-1]
+    return request.client.host if request.client else "unknown"
+
 
 def rate_limit(request: Request, bucket: str) -> None:
     """A small in-memory limiter: one instance, one minute window."""
-    caller = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
-    if not caller:
-        caller = request.client.host if request.client else "unknown"
+    caller = client_address(request)
     now = time.time()
     hits = _hits[(bucket, caller)]
     while hits and now - hits[0] > WINDOW_SECONDS:
@@ -65,13 +86,15 @@ def rate_limit(request: Request, bucket: str) -> None:
 
 def target_or_400(raw: str) -> str:
     try:
-        return clean_target(raw)
+        return clean_target(raw, allowed_ports=ALLOWED_PORTS)
     except BlockedTarget as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def address_or_400(target: str) -> str:
-    host = target.split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0]
+    host = urlsplit(target).hostname
+    if not host:
+        raise HTTPException(status_code=400, detail="That address has no host name.")
     try:
         return public_ip(host)
     except BlockedTarget as exc:
@@ -100,7 +123,10 @@ def scan_target(url: str, request: Request):
     ip_address = address_or_400(target)
 
     open_ports = scan_ports(ip_address)
-    missing_headers = check_security_headers(target)
+    try:
+        missing_headers = check_security_headers(target, allowed_ports=ALLOWED_PORTS)
+    except BlockedTarget as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     if missing_headers is None:
         # The site did not answer: say so instead of calling it secure.

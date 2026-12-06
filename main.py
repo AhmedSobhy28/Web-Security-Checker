@@ -1,6 +1,8 @@
 import argparse
 import sys
 from colorama import init, Fore, Style
+from urllib.parse import urlsplit
+
 from core.netguard import BlockedTarget, clean_target, public_ip
 from core.recon import scan_ports
 from core.scanner import check_security_headers, brute_force_directories
@@ -25,7 +27,7 @@ def main():
 
     try:
         target_url = clean_target(target_url)
-        ip_address = public_ip(target_url.split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0])
+        ip_address = public_ip(urlsplit(target_url).hostname or "")
     except BlockedTarget as exc:
         print(Fore.RED + f"[-] {exc}")
         sys.exit(1)
