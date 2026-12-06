@@ -4,7 +4,7 @@ A small web-security scanner: give it a site and it reports the security headers
 are missing, the common ports that answer, and the usual admin/backup paths that exist.
 There is a command-line version and a FastAPI backend for the web front end.
 
-**Live front end:** https://ahmedsobhy.vercel.app/Web-Security-Checker/index.html
+**Live front end:** https://ahmedsobhy28.github.io/Web-Security-Checker/
 **API:** https://web-security-checker-sable.vercel.app/ (docs at `/docs`)
 
 ## What it checks
@@ -52,7 +52,7 @@ To point it at a local API, change the two `fetch` URLs in `index.html`.
 - `core/netguard.py` target validation and public-address check
 - `core/recon.py` address lookup and port scan
 - `core/scanner.py` header check and directory probing
-- `main.py` command-line version
+- `main.py` command-line version (prints the ports, missing headers and paths it finds)
 - `index.html` the terminal-style front end
 
 ## Limits
