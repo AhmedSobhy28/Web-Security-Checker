@@ -87,7 +87,10 @@ def public_ip(host):
     name = _normalise_host(host)
     try:
         infos = socket.getaddrinfo(name, None)
-    except socket.gaierror as exc:
+    except OSError as exc:
+        # gaierror covers NXDOMAIN; herror and resolver timeouts are OSError
+        # too, and a deployed resolver can raise any of them. All of them mean
+        # the same thing to a visitor: this name does not lead anywhere.
         raise BlockedTarget("That host name does not resolve.") from exc
 
     addresses = []
