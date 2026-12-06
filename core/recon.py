@@ -27,12 +27,14 @@ def check_single_port(ip, port):
             return None
         banner = "Open"
         try:
-            # Only ask for a banner where a plain HTTP request makes sense.
-            if port in (80, 443):
+            # Only port 80 speaks plain HTTP. A HEAD sent to 443 comes back as
+            # TLS bytes and prints as garbage, so those ports just say "Open".
+            if port == 80:
                 sock.sendall(b"HEAD / HTTP/1.1\r\nHost: " + ip.encode() + b"\r\nConnection: close\r\n\r\n")
             first_line = sock.recv(1024).decode("utf-8", errors="ignore").split("\n")[0]
             if first_line:
-                banner = first_line.strip()[:120]
+                printable = "".join(ch if ch.isprintable() else " " for ch in first_line.strip())
+                banner = " ".join(printable.split())[:120]
         except OSError:
             pass
         return f"{port} ({banner})"
