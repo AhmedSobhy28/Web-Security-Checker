@@ -155,8 +155,19 @@ def scan_target(url: str, request: Request):
 def brute_force_target(url: str, request: Request):
     rate_limit(request, "bruteforce")
     target = target_or_400(url)
+    # Same rule as the scan: the host has to be a public address before we
+    # send it any request, so the path check cannot be pointed at this network.
+    address_or_400(target)
+    result = brute_force_directories(target)
     return {
         "status": "success",
         "target_url": target,
-        "hidden_directories": brute_force_directories(target),
+        # Kept for the older front end, which still reads this field.
+        "hidden_directories": [
+            item["path"] for item in result["paths"] if 200 <= item["status"] < 300
+        ],
+        "paths": result["paths"],
+        "soft_404": result["soft_404"],
+        "baseline": result["baseline"],
+        "note": result["note"],
     }
