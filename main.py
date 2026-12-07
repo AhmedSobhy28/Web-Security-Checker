@@ -41,12 +41,19 @@ def main():
         print(Fore.YELLOW + "[-] No common open ports found (the server may be filtering traffic).")
 
     try:
-        missing = check_security_headers(target_url)
+        result = check_security_headers(target_url)
     except BlockedTarget as exc:
         print(Fore.RED + f"[-] {exc}")
         sys.exit(1)
-    if missing is None:
-        print(Fore.YELLOW + "[-] The site did not answer, so its headers were not checked.")
+    missing = result.get("missing", [])
+    if not result["ok"]:
+        if result["reason"] == "too_many_redirects":
+            print(Fore.YELLOW + "[-] The address redirected more than three times, so the last page was not checked.")
+        else:
+            print(Fore.YELLOW + "[-] The site did not answer, so its headers were not checked.")
+    elif result["status"] >= 400:
+        print(Fore.YELLOW + f"[!] This address answered HTTP {result['status']}: the headers below are the error page's, not the site's.")
+        print(Fore.RED + f"[!] Missing {len(missing)} of 6 security headers:" if missing else Fore.GREEN + "[+] All 6 checked headers are present.")
     elif missing:
         print(Fore.RED + f"[!] Missing {len(missing)} of 6 security headers:")
         for header in missing:

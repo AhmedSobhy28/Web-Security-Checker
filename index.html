@@ -8,6 +8,9 @@
 
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
+        /* The results page is taller than one screen; without this the area
+           under the first screen is plain white. */
+        html { background-color: #0a0a0a; }
         body { font-family: 'Courier New', Courier, monospace; }
         /* تصميم الإطارات وتأثيرات الإضاءة */
         .cyber-border { 
@@ -55,6 +58,32 @@
         ::-webkit-scrollbar { width: 8px; }
         ::-webkit-scrollbar-track { background: #111827; }
         ::-webkit-scrollbar-thumb { background: #10b981; border-radius: 4px; }
+
+        /* Fix guide: one snippet block per finding, platform chosen once for all of them */
+        .snippet {
+            background: #000;
+            border: 1px solid rgba(16, 185, 129, 0.25);
+            border-radius: 6px;
+            padding: .75rem;
+            font-size: .72rem;
+            line-height: 1.55;
+            color: #a7f3d0;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+        .tab-btn {
+            font-size: .7rem;
+            letter-spacing: .08em;
+            text-transform: uppercase;
+            padding: .35rem .7rem;
+            border: 1px solid rgba(16, 185, 129, 0.25);
+            border-radius: 4px;
+            color: #9ca3af;
+            background: transparent;
+            transition: all .2s ease;
+        }
+        .tab-btn:hover { color: #34d399; border-color: rgba(16, 185, 129, 0.6); }
+        .tab-btn.active { background: rgba(16, 185, 129, 0.15); color: #34d399; border-color: rgba(16, 185, 129, 0.7); }
     </style>
 </head>
 <body class="bg-gradient-to-br from-gray-900 via-black to-gray-900 text-green-400 min-h-screen p-8 flex flex-col">
@@ -92,6 +121,10 @@
             <!-- Status Banner -->
             <div id="statusBanner" role="status" class="p-4 rounded-lg mb-8 text-center text-xl font-bold uppercase tracking-widest shadow-lg">
             </div>
+
+            <!-- What actually answered: the status code, the URL it ended on, and any caveat -->
+            <p id="scanMeta" class="text-gray-500 text-xs text-center tracking-widest mb-6 break-all"></p>
+            <div id="scanNotes" class="hidden mb-8 space-y-2"></div>
 
             <!-- الكروت متنسقة عشان تكون نفس الطول (h-full) -->
             <div id="cards" class="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
@@ -143,10 +176,24 @@
                         <ul id="resDirs" class="list-disc pl-5 text-green-400 space-y-1 break-all text-sm"></ul>
                     </div>
                 </div>
+
+            </div>
+
+            <!-- Fix guide: what to add for every finding, per platform -->
+            <div id="fixes" class="hidden mt-8">
+                <div class="p-6 rounded-xl cyber-border">
+                    <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-4">
+                        <h3 class="text-white text-lg">04 // Fix_Guide</h3>
+                        <div id="platformTabs" class="flex flex-wrap gap-2"></div>
+                    </div>
+                    <p id="fixIntro" class="text-gray-400 text-xs leading-relaxed mb-4"></p>
+                    <div id="fixList" class="grid grid-cols-1 xl:grid-cols-2 gap-4"></div>
+                    <div id="otherFixes" class="mt-4 space-y-3"></div>
+                </div>
+            </div>
                 
             </div>
         </div>
-    </div>
 
     <!-- Developer Contact Section -->
     <footer class="mt-16 pt-8 border-t border-gray-800 text-center pb-6">
@@ -155,7 +202,7 @@
             <p class="text-gray-500 text-xs mb-4 uppercase tracking-widest">Full-Stack Dev // Network Engineering // Cybersecurity</p>
             
             <div class="flex justify-center gap-6">
-                <a href="https://ahmedsobhy28.github.io/portfolio-redesign/" target="_blank" rel="noopener noreferrer" class="text-gray-400 hover:text-green-400 transition-colors flex items-center gap-2 text-sm">
+                <a href="https://ahmedsobhy28.github.io/portfolio/" target="_blank" rel="noopener noreferrer" class="text-gray-400 hover:text-green-400 transition-colors flex items-center gap-2 text-sm">
                     <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
                     Portfolio
                 </a>
@@ -213,6 +260,15 @@
                 downloadBtn.classList.remove('hidden');
 
                 document.getElementById('resIp').innerText = data.ip_address || "N/A";
+
+                // What actually answered, so a 404 page never passes for the site.
+                const meta = document.getElementById('scanMeta');
+                const finalUrl = data.final_url || data.target_url || "";
+                meta.innerText = (data.status_code ? `HTTP ${data.status_code} · ` : "") + finalUrl;
+                renderNotes(data.notes || []);
+                document.getElementById('fixes').classList.remove('hidden');
+                renderTabs();
+                renderFixes(data.missing_headers || [], data);
                 
                 const portsList = document.getElementById('resPorts');
                 portsList.innerHTML = '';
@@ -238,7 +294,7 @@
                     banner.innerText = `MISSING ${missing.length} OF 6 SECURITY HEADERS`;
                 } else if (data.status === "danger") {
                     banner.className = "p-4 rounded-lg mb-8 text-center text-xl font-bold uppercase tracking-widest shadow-lg bg-red-900/30 text-red-400 border border-red-500/50";
-                    banner.innerText = `MISSING ${missing.length} OF 6 SECURITY HEADERS: ` + data.message;
+                    banner.innerText = `MISSING ${missing.length} OF 6 SECURITY HEADERS`;
                 } else if (data.status === "secure") {
                     banner.className = "p-4 rounded-lg mb-8 text-center text-xl font-bold uppercase tracking-widest shadow-lg bg-green-900/30 text-green-400 border border-green-500/50";
                     banner.innerText = "SECURE: " + data.message;
@@ -266,6 +322,9 @@
                 loading.classList.add('hidden');
                 results.classList.remove('hidden');
                 document.getElementById('cards').classList.add('hidden');
+                document.getElementById('fixes').classList.add('hidden');
+                document.getElementById('scanMeta').innerText = '';
+                renderNotes([]);
                 const banner = document.getElementById('statusBanner');
                 banner.className = "p-4 rounded-lg mb-8 text-center text-xl font-bold uppercase tracking-widest shadow-lg bg-yellow-900/30 text-yellow-300 border border-yellow-500/50";
                 banner.innerText = "NOT CHECKED: " + (error.message || "The scanner could not be reached.");
@@ -279,6 +338,7 @@
                 
                 reportData.paths = data.paths;
                 reportData.paths_note = data.note;
+                renderFixes(lastMissing, Object.assign({}, lastData, { paths: data.paths || [], soft_404: data.soft_404 }));
 
                 const dirList = document.getElementById('resDirs');
                 document.getElementById('dirLoading').classList.add('hidden');
@@ -317,6 +377,170 @@
                 document.getElementById('dirLoading').innerText = "[-] Brute-force failed.";
                 document.getElementById('dirLoading').classList.replace('text-yellow-500', 'text-red-500');
             }
+        }
+
+        // ---- Fix guide data -------------------------------------------------
+        // Every finding this tool can report has an entry here: why the control
+        // matters, the exact value to send, and how to send it on each host.
+        const PLATFORMS = [
+            { id: "vercel",  label: "Vercel" },
+            { id: "netlify", label: "Netlify" },
+            { id: "apache",  label: "Apache" },
+            { id: "nginx",   label: "Nginx" },
+            { id: "pages",   label: "GitHub Pages" }
+        ];
+
+        const FIXES = {
+            "Strict-Transport-Security": {
+                why: "Tells the browser to use HTTPS for every later visit to this host, so a downgrade to http:// is refused before the request leaves.",
+                value: "max-age=31536000; includeSubDomains",
+                caveat: "Start with max-age=300 while you test, then raise it. Add preload only once every subdomain is HTTPS. Browsers only accept this header over HTTPS.",
+                pages: "GitHub Pages cannot set response headers, and HSTS has no meta-tag equivalent.\nTwo ways out: put Cloudflare in front of the domain (it can add the header), or move the site to Vercel or Netlify."
+            },
+            "Content-Security-Policy": {
+                why: "Lists where the page may load scripts, styles and images from. It is the control that stops an injected script from running.",
+                value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+                caveat: "A policy that is too tight breaks the page. Send it as Content-Security-Policy-Report-Only first, watch the browser console, fix what it reports, then rename the header.",
+                pages: "No header, but a meta tag works for most directives:\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; ...\">\nframe-ancestors, report-uri and sandbox are ignored inside a meta tag."
+            },
+            "X-Frame-Options": {
+                why: "Stops another site from loading your page in a frame and covering it with its own buttons (clickjacking).",
+                value: "DENY",
+                caveat: "Use SAMEORIGIN instead if your own pages frame each other. It is the older control: current browsers read frame-ancestors from the CSP, so send both.",
+                pages: "No header and no meta-tag equivalent.\nThe CSP meta tag with frame-ancestors 'none' covers modern browsers on GitHub Pages."
+            },
+            "X-Content-Type-Options": {
+                why: "Stops the browser from guessing a file's type, which is how an uploaded image ends up running as a script.",
+                value: "nosniff",
+                caveat: "One word, no downside on a normal site.",
+                pages: "No header and no meta-tag equivalent. Getting it means a host that sets headers: Vercel, Netlify, or Cloudflare in front."
+            },
+            "Referrer-Policy": {
+                why: "Controls how much of your URL travels to other sites in the Referer header when someone follows a link out.",
+                value: "strict-origin-when-cross-origin",
+                caveat: "This is already the default in current Chrome, Firefox and Safari, so setting it mainly pins the behaviour for older clients.",
+                pages: "A meta tag works here:\n<meta name=\"referrer\" content=\"strict-origin-when-cross-origin\">"
+            },
+            "Permissions-Policy": {
+                why: "Turns off browser features the page does not use, such as the camera and the microphone, for the page and anything it frames.",
+                value: "geolocation=(), camera=(), microphone=()",
+                caveat: "Name only what you want off; anything you leave out keeps the browser default.",
+                pages: "No header and no meta-tag equivalent. It needs a host that sets headers."
+            }
+        };
+
+        let platform = "vercel";
+
+        function snippetFor(header, fix) {
+            const v = fix.value;
+            if (platform === "vercel") {
+                return `// vercel.json, inside the "headers" array\n{ "key": "${header}", "value": "${v}" }`;
+            }
+            if (platform === "netlify") {
+                return `# _headers, at the root of the publish folder\n/*\n  ${header}: ${v}`;
+            }
+            if (platform === "apache") {
+                return `# .htaccess\n<IfModule mod_headers.c>\n  Header always set ${header} "${v}"\n</IfModule>`;
+            }
+            if (platform === "nginx") {
+                return `# inside server { }\nadd_header ${header} "${v}" always;`;
+            }
+            return fix.pages;
+        }
+
+        const PLATFORM_HINT = {
+            vercel: "One object per header, inside the headers array of vercel.json, with a source of \"/(.*)\".",
+            netlify: "One line per header, indented under /* in the _headers file.",
+            apache: "Header always set covers error pages too; plain Header set does not.",
+            nginx: "The always flag is what makes it apply to error responses as well.",
+            pages: "GitHub Pages serves files and nothing else: it cannot set response headers at all."
+        };
+
+        function el(tag, className, text) {
+            const node = document.createElement(tag);
+            if (className) node.className = className;
+            if (text !== undefined) node.textContent = text;
+            return node;
+        }
+
+        function renderTabs() {
+            const box = document.getElementById("platformTabs");
+            box.innerHTML = "";
+            PLATFORMS.forEach(item => {
+                const button = el("button", "tab-btn" + (item.id === platform ? " active" : ""), item.label);
+                button.type = "button";
+                button.onclick = () => { platform = item.id; renderTabs(); renderFixes(lastMissing, lastData); };
+                box.appendChild(button);
+            });
+        }
+
+        let lastMissing = [];
+        let lastData = {};
+
+        function adviceCard(title, body) {
+            const card = el("div", "p-4 rounded-lg border border-gray-800 bg-black/40");
+            card.appendChild(el("h4", "text-white text-sm font-bold mb-2", title));
+            card.appendChild(el("p", "text-gray-400 text-xs leading-relaxed", body));
+            return card;
+        }
+
+        function renderFixes(missing, data) {
+            lastMissing = missing || [];
+            lastData = data || {};
+            const list = document.getElementById("fixList");
+            const other = document.getElementById("otherFixes");
+            const intro = document.getElementById("fixIntro");
+            list.innerHTML = "";
+            other.innerHTML = "";
+
+            intro.textContent = PLATFORM_HINT[platform];
+
+            const shown = lastMissing.filter(name => FIXES[name]);
+            if (!shown.length) {
+                list.appendChild(el("p", "text-green-500 text-sm", "> Nothing to fix from these six checks."));
+            }
+            shown.forEach(name => {
+                const fix = FIXES[name];
+                const card = el("div", "p-4 rounded-lg border border-gray-800 bg-black/40");
+                card.appendChild(el("h4", "text-green-400 font-bold mb-2 break-all", name));
+                card.appendChild(el("p", "text-gray-400 text-xs leading-relaxed mb-3", fix.why));
+                card.appendChild(el("pre", "snippet", snippetFor(name, fix)));
+                card.appendChild(el("p", "text-yellow-600 text-xs leading-relaxed mt-3", fix.caveat));
+                list.appendChild(card);
+            });
+
+            // Ports and paths are findings too, so they get a fix line as well.
+            const ports = (data.open_ports || []).map(item => String(item).split(" ")[0]);
+            const extra = ports.filter(port => port !== "80" && port !== "443");
+            if (extra.length) {
+                other.appendChild(adviceCard(
+                    "Close the ports you do not use",
+                    `Ports ${extra.join(", ")} answered. Only 80 and 443 have to be reachable from the internet. ` +
+                    `On Linux: sudo ufw deny ${extra[0]}, and close it in the cloud firewall or security group too. ` +
+                    `A database port that answers the internet gets found by scanners within hours.`
+                ));
+            } else if (ports.length) {
+                other.appendChild(adviceCard("Ports", "Only the web ports answered. Nothing to close."));
+            }
+
+            const paths = (data.paths || []).filter(item => item.status >= 200 && item.status < 300);
+            if (paths.length) {
+                other.appendChild(adviceCard(
+                    "Take down the paths that should not be public",
+                    `${paths.map(item => item.path).join(", ")} answered with a normal page. Delete what should not be there, ` +
+                    `or put a login in front of it. Renaming the path is not a fix: the new name is one guess away.`
+                ));
+            }
+        }
+
+        function renderNotes(notes) {
+            const box = document.getElementById("scanNotes");
+            box.innerHTML = "";
+            if (!notes || !notes.length) { box.classList.add("hidden"); return; }
+            notes.forEach(text => {
+                box.appendChild(el("p", "p-3 rounded border border-yellow-500/40 bg-yellow-900/20 text-yellow-300 text-xs leading-relaxed", "! " + text));
+            });
+            box.classList.remove("hidden");
         }
 
         function downloadReport() {
