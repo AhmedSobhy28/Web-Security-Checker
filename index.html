@@ -124,10 +124,12 @@
 
             <!-- What actually answered: the status code, the URL it ended on, and any caveat -->
             <p id="scanMeta" class="text-gray-500 text-xs text-center tracking-widest mb-6 break-all"></p>
+            <!-- The certificate is a separate verdict from the headers, so it gets its own line -->
+            <div id="tlsBanner" role="status" class="hidden p-4 rounded-lg mb-8 text-center text-base font-bold uppercase tracking-widest shadow-lg"></div>
             <div id="scanNotes" class="hidden mb-8 space-y-2"></div>
 
             <!-- الكروت متنسقة عشان تكون نفس الطول (h-full) -->
-            <div id="cards" class="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
+            <div id="cards" class="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
                 
                 <!-- Target Info -->
                 <div class="p-6 rounded-xl cyber-border cyber-card flex flex-col h-full">
@@ -177,13 +179,32 @@
                     </div>
                 </div>
 
+                <!-- TLS certificate: read from the handshake, not guessed from the URL -->
+                <div class="p-6 rounded-xl cyber-border cyber-card flex flex-col h-full">
+                    <div class="flex gap-2 mb-4">
+                        <div class="w-3 h-3 rounded-full bg-red-500 opacity-70"></div>
+                        <div class="w-3 h-3 rounded-full bg-yellow-500 opacity-70"></div>
+                        <div class="w-3 h-3 rounded-full bg-green-500 opacity-70"></div>
+                    </div>
+                    <h3 class="text-white text-lg mb-4 border-b border-gray-700 pb-2">04 // TLS_Certificate</h3>
+                    <div class="flex-grow">
+                        <p class="mb-3 text-gray-400"><strong>Issuer:</strong> <br><span id="tlsIssuer" class="text-blue-400 text-base font-bold break-all"></span></p>
+                        <p class="mb-3 text-gray-400"><strong>Valid until:</strong> <br><span id="tlsValidity" class="text-gray-300 break-all"></span></p>
+                        <p class="mb-3 text-gray-400"><strong>Protocol:</strong> <br><span id="tlsProtocol" class="text-blue-300 text-sm break-all"></span></p>
+                        <ul id="tlsFindings" class="list-none space-y-2 text-sm break-words"></ul>
+                    </div>
+                    <p class="text-gray-500 text-[11px] leading-relaxed mt-4 pt-3 border-t border-gray-800">
+                        Read from the TLS handshake this scanner makes, from its own network. Revocation (OCSP/CRL) is not checked, and a browser's trust store can differ.
+                    </p>
+                </div>
+
             </div>
 
             <!-- Fix guide: what to add for every finding, per platform -->
             <div id="fixes" class="hidden mt-8">
                 <div class="p-6 rounded-xl cyber-border">
                     <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-4">
-                        <h3 class="text-white text-lg">04 // Fix_Guide</h3>
+                        <h3 class="text-white text-lg">05 // Fix_Guide</h3>
                         <div id="platformTabs" class="flex flex-wrap gap-2"></div>
                     </div>
                     <p id="fixIntro" class="text-gray-400 text-xs leading-relaxed mb-4"></p>
@@ -266,6 +287,7 @@
                 const finalUrl = data.final_url || data.target_url || "";
                 meta.innerText = (data.status_code ? `HTTP ${data.status_code} · ` : "") + finalUrl;
                 renderNotes(data.notes || []);
+                renderTls(data.tls, data.tls_verdict);
                 document.getElementById('fixes').classList.remove('hidden');
                 renderTabs();
                 renderFixes(data.missing_headers || [], data);
@@ -289,24 +311,33 @@
                 // not get the same red banner as a site with no headers at all.
                 const criticalMissing = missing.includes("Content-Security-Policy")
                     || missing.includes("Strict-Transport-Security");
-                if (data.status === "danger" && missing.length <= 2 && !criticalMissing) {
-                    banner.className = "p-4 rounded-lg mb-8 text-center text-xl font-bold uppercase tracking-widest shadow-lg bg-yellow-900/30 text-yellow-300 border border-yellow-500/50";
-                    banner.innerText = `MISSING ${missing.length} OF 6 SECURITY HEADERS`;
-                } else if (data.status === "danger") {
-                    banner.className = "p-4 rounded-lg mb-8 text-center text-xl font-bold uppercase tracking-widest shadow-lg bg-red-900/30 text-red-400 border border-red-500/50";
-                    banner.innerText = `MISSING ${missing.length} OF 6 SECURITY HEADERS`;
-                } else if (data.status === "secure") {
-                    banner.className = "p-4 rounded-lg mb-8 text-center text-xl font-bold uppercase tracking-widest shadow-lg bg-green-900/30 text-green-400 border border-green-500/50";
-                    banner.innerText = "SECURE: " + data.message;
-                } else {
+                if (data.status === "error") {
                     // The scan itself failed: never show that as "secure".
                     banner.className = "p-4 rounded-lg mb-8 text-center text-xl font-bold uppercase tracking-widest shadow-lg bg-yellow-900/30 text-yellow-300 border border-yellow-500/50";
                     banner.innerText = "NOT CHECKED: " + data.message;
+                } else if (!missing.length && data.status === "secure") {
+                    banner.className = "p-4 rounded-lg mb-8 text-center text-xl font-bold uppercase tracking-widest shadow-lg bg-green-900/30 text-green-400 border border-green-500/50";
+                    banner.innerText = "SECURE: " + data.message;
+                } else if (!missing.length) {
+                    // Every header is there, so the header line says so; the
+                    // certificate is a separate verdict and it has its own banner.
+                    banner.className = "p-4 rounded-lg mb-8 text-center text-xl font-bold uppercase tracking-widest shadow-lg bg-yellow-900/30 text-yellow-300 border border-yellow-500/50";
+                    banner.innerText = "ALL 6 HEADERS PRESENT";
+                } else if (missing.length <= 2 && !criticalMissing) {
+                    banner.className = "p-4 rounded-lg mb-8 text-center text-xl font-bold uppercase tracking-widest shadow-lg bg-yellow-900/30 text-yellow-300 border border-yellow-500/50";
+                    banner.innerText = `MISSING ${missing.length} OF 6 SECURITY HEADERS`;
+                } else {
+                    banner.className = "p-4 rounded-lg mb-8 text-center text-xl font-bold uppercase tracking-widest shadow-lg bg-red-900/30 text-red-400 border border-red-500/50";
+                    banner.innerText = `MISSING ${missing.length} OF 6 SECURITY HEADERS`;
                 }
 
                 const headersList = document.getElementById('resHeaders');
                 headersList.innerHTML = '';
-                if (data.missing_headers && data.missing_headers.length > 0) {
+                if (data.status_code === null || data.status === 'error') {
+                    // The scan failed, so nothing was read. "All headers present"
+                    // here would be a pass nobody checked for.
+                    headersList.innerHTML = '<li class="text-gray-500">> Headers not checked.</li>';
+                } else if (data.missing_headers && data.missing_headers.length > 0) {
                     data.missing_headers.forEach(header => {
                         let li = document.createElement('li');
                         li.innerText = `[!] Missing: ${header}`;
@@ -325,6 +356,7 @@
                 document.getElementById('fixes').classList.add('hidden');
                 document.getElementById('scanMeta').innerText = '';
                 renderNotes([]);
+                renderTls(null, 'unknown');
                 const banner = document.getElementById('statusBanner');
                 banner.className = "p-4 rounded-lg mb-8 text-center text-xl font-bold uppercase tracking-widest shadow-lg bg-yellow-900/30 text-yellow-300 border border-yellow-500/50";
                 banner.innerText = "NOT CHECKED: " + (error.message || "The scanner could not be reached.");
@@ -463,6 +495,28 @@
             return node;
         }
 
+        // What to do about a certificate finding, in the same voice as the header fixes.
+        const TLS_ADVICE = {
+            expired: ["Renew the certificate",
+                "Browsers stop the visitor with a full-page warning, so this is the finding that costs the most. A Let's Encrypt certificate lasts 90 days: automate the renewal (certbot renew, or the toggle in your host's dashboard) so it cannot be forgotten."],
+            not_yet_valid: ["Check the clock and the certificate",
+                "The certificate's start date is still in the future. Either the server clock is wrong or the wrong file is installed."],
+            self_signed: ["Use a certificate a browser already trusts",
+                "Nothing signed this one, so every visitor gets a warning. Use a free Let's Encrypt certificate, or install your own root on every machine if this is an internal tool."],
+            hostname: ["Issue a certificate that covers this name",
+                "The certificate is for a different host name. Ask for this exact name, or a wildcard that covers it, and serve that certificate on this host."],
+            untrusted: ["Send the whole chain",
+                "A chain that stops at the leaf cannot be verified. Serve fullchain.pem (leaf plus intermediates), not cert.pem, and check the intermediate is the one your CA issued."],
+            no_tls: ["Serve the site over HTTPS",
+                "Nothing answered TLS on port 443. Get a certificate (Let's Encrypt with certbot, or your host's automatic TLS) and answer on 443."],
+            plain_http: ["Send http:// to https://",
+                "The page is served unencrypted, so anyone on the path can read and change it. Redirect every http:// request to https:// and keep the certificate valid."],
+            legacy_protocols: ["Turn off TLS 1.0 and 1.1",
+                "Both are deprecated (RFC 8996) and no current browser needs them. nginx: ssl_protocols TLSv1.2 TLSv1.3; Apache: SSLProtocol -all +TLSv1.2 +TLSv1.3; on a CDN or host, set the minimum TLS version."],
+            expiring: ["Renew before it runs out",
+                "It still works today. Automate the renewal so the next check does not read an expired one."]
+        };
+
         function renderTabs() {
             const box = document.getElementById("platformTabs");
             box.innerHTML = "";
@@ -495,9 +549,17 @@
 
             intro.textContent = PLATFORM_HINT[platform];
 
+            // Certificate findings are fixes too, so the "nothing to fix" line has
+            // to know about them before it claims there is nothing.
+            const tlsIssues = (data.tls && data.tls.issues) || [];
+            const tlsAdvice = tlsIssues.filter(issue => TLS_ADVICE[issue.code]);
+
             const shown = lastMissing.filter(name => FIXES[name]);
             if (!shown.length) {
-                list.appendChild(el("p", "text-green-500 text-sm", "> Nothing to fix from these six checks."));
+                list.appendChild(el("p", "text-green-500 text-sm",
+                    tlsAdvice.length
+                        ? "> Nothing to fix in the six headers. The certificate needs the work below."
+                        : "> Nothing to fix from these six checks."));
             }
             shown.forEach(name => {
                 const fix = FIXES[name];
@@ -531,6 +593,78 @@
                     `or put a login in front of it. Renaming the path is not a fix: the new name is one guess away.`
                 ));
             }
+
+            // Certificate findings get a fix line too, in the same list.
+            const seen = new Set();
+            tlsAdvice.forEach(issue => {
+                if (seen.has(issue.code)) return;
+                seen.add(issue.code);
+                const advice = TLS_ADVICE[issue.code];
+                other.appendChild(adviceCard(advice[0], advice[1]));
+            });
+        }
+
+        // The certificate is its own verdict: six headers being present says
+        // nothing about TLS, and an expired certificate makes a green banner a lie.
+        function renderTls(tls, verdict) {
+            const issuer = document.getElementById('tlsIssuer');
+            const validity = document.getElementById('tlsValidity');
+            const protocol = document.getElementById('tlsProtocol');
+            const findings = document.getElementById('tlsFindings');
+            const banner = document.getElementById('tlsBanner');
+            findings.innerHTML = '';
+            banner.classList.add('hidden');
+
+            if (!tls || tls.checked === false) {
+                const detail = (tls && tls.issues && tls.issues.length && tls.issues[0].detail)
+                    || 'The certificate was not checked for this address.';
+                issuer.innerText = 'not read';
+                validity.innerText = 'not read';
+                protocol.innerText = 'not read';
+                findings.appendChild(el('li', 'text-yellow-300', '[!] ' + detail));
+                banner.className = 'p-4 rounded-lg mb-8 text-center text-base font-bold uppercase tracking-widest shadow-lg bg-yellow-900/30 text-yellow-300 border border-yellow-500/50';
+                banner.innerText = 'TLS NOT CHECKED';
+                banner.classList.remove('hidden');
+                return;
+            }
+
+            issuer.innerText = tls.issuer || 'not stated';
+            const until = tls.not_after ? new Date(tls.not_after) : null;
+            let when = 'unknown date';
+            if (until && !isNaN(until)) {
+                when = until.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+            }
+            if (tls.days_left !== null && tls.days_left !== undefined) {
+                when += tls.days_left < 0
+                    ? ` (${Math.abs(tls.days_left)} days ago)`
+                    : ` (${tls.days_left} day${tls.days_left === 1 ? '' : 's'} left)`;
+            }
+            validity.innerText = when;
+            protocol.innerText = [tls.protocol, tls.cipher].filter(Boolean).join(' \u00b7 ') || 'not read';
+
+            const issues = tls.issues || [];
+            if (!issues.length) {
+                findings.appendChild(el('li', 'text-green-500', '> Certificate is valid, trusted and covers this host.'));
+            }
+            issues.forEach(issue => {
+                const line = el('li', issue.severity === 'high' ? 'text-red-400' : 'text-yellow-400');
+                line.appendChild(el('div', 'font-bold', '[!] ' + issue.label));
+                line.appendChild(el('div', 'text-gray-400 text-xs mt-1', issue.detail));
+                findings.appendChild(line);
+            });
+            if (tls.legacy_protocols === 'refused') {
+                findings.appendChild(el('li', 'text-green-500', '> TLS 1.0/1.1 refused.'));
+            } else if (tls.legacy_protocols === 'not_tested') {
+                findings.appendChild(el('li', 'text-gray-500', '> TLS 1.0/1.1: not tested from this server.'));
+            }
+
+            if (!issues.length) return;
+            const severe = issues.some(issue => issue.severity === 'high');
+            banner.className = severe
+                ? 'p-4 rounded-lg mb-8 text-center text-base font-bold uppercase tracking-widest shadow-lg bg-red-900/30 text-red-400 border border-red-500/50'
+                : 'p-4 rounded-lg mb-8 text-center text-base font-bold uppercase tracking-widest shadow-lg bg-yellow-900/30 text-yellow-300 border border-yellow-500/50';
+            banner.innerText = 'TLS: ' + issues.map(issue => issue.label).join(' \u00b7 ');
+            banner.classList.remove('hidden');
         }
 
         function renderNotes(notes) {
