@@ -7,6 +7,7 @@ from colorama import Fore, Style, init
 from core.netguard import BlockedTarget, clean_target, public_ip
 from core.recon import scan_ports
 from core.scanner import brute_force_directories, check_security_headers
+from core.tlscheck import check_tls
 
 init(autoreset=True)
 
@@ -60,6 +61,25 @@ def main():
             print(Fore.RED + f"    - {header}")
     else:
         print(Fore.GREEN + "[+] All 6 checked headers are present.")
+
+    # The certificate is a separate verdict from the headers.
+    parts = urlsplit(target_url)
+    if parts.hostname:
+        tls = check_tls(parts.hostname, parts.port or 443, plain_http=(parts.scheme or "").lower() != "https")
+        if not tls["checked"]:
+            print(Fore.YELLOW + "[-] No certificate could be read on port 443.")
+        else:
+            print(Fore.BLUE + f"[*] Certificate: {tls['issuer'] or 'unknown issuer'}, valid until {tls['not_after'] or 'unknown'}")
+            print(Fore.BLUE + f"[*] Protocol: {tls['protocol'] or 'unknown'}")
+        for issue in tls["issues"]:
+            colour = Fore.RED if issue["severity"] == "high" else Fore.YELLOW
+            print(colour + f"[!] {issue['label']}: {issue['detail']}")
+        if tls["legacy_protocols"] == "refused":
+            print(Fore.GREEN + "[+] TLS 1.0/1.1 refused.")
+        elif tls["legacy_protocols"] == "not_tested":
+            print(Fore.YELLOW + "[-] TLS 1.0/1.1 support was not tested from this machine.")
+        if not tls["issues"]:
+            print(Fore.GREEN + "[+] The certificate is valid, trusted and covers this host.")
 
     result = brute_force_directories(target_url)
     if result["soft_404"] or not result["paths"]:

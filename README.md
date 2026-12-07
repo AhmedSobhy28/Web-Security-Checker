@@ -1,8 +1,9 @@
 # Web Security Checker
 
 A small web-security scanner: give it a site and it reports the security headers that
-are missing, the common ports that answer, and the usual admin/backup paths that exist.
-There is a command-line version and a FastAPI backend for the web front end.
+are missing, the certificate it serves, the common ports that answer, and the usual
+admin/backup paths that exist. There is a command-line version and a FastAPI backend for
+the web front end.
 
 **Live front end:** https://ahmedsobhy28.github.io/Web-Security-Checker/
 **API:** https://web-security-checker-sable.vercel.app/ (docs at `/docs`)
@@ -16,6 +17,11 @@ There is a command-line version and a FastAPI backend for the web front end.
   with the first banner line when the port speaks HTTP.
 - **Paths:** the short wordlist in `data/common_dirs.txt`. A path counts as existing on
   200, 204, 301, 302, 307, 308, 401 or 403, because a 403 usually means "there, but closed".
+- **TLS certificate:** read from the handshake itself (`core/tlscheck.py`), not inferred from the
+  `https://` in the URL. It reports the issuer, the expiry date and days left, whether a browser
+  would trust the chain, whether the certificate covers the host name, the negotiated protocol and
+  cipher, and whether the server still accepts TLS 1.0/1.1. A site with an expired, untrusted or
+  mismatched certificate is never called secure, however complete its headers are.
 
 ## Safety rules built in
 
@@ -52,6 +58,7 @@ To point it at a local API, change the two `fetch` URLs in `index.html`.
 - `core/netguard.py` target validation and public-address check
 - `core/recon.py` address lookup and port scan
 - `core/scanner.py` header check and directory probing
+- `core/tlscheck.py` certificate and protocol check, read from the TLS handshake
 - `main.py` command-line version (prints the ports, missing headers and paths it finds)
 - `index.html` the terminal-style front end
 
@@ -60,6 +67,18 @@ To point it at a local API, change the two `fetch` URLs in `index.html`.
 Only the checks above, on a short port list and a 7-line wordlist: it is a teaching tool,
 not a replacement for a real assessment. Only scan sites you own or are allowed to test.
 
+The certificate check has its own limits, and the page says so next to the result:
+
+- It reads the certificate the API is served, from the API's own network. A CDN can serve a
+  different certificate in another country, and a browser's trust store can differ from the
+  one installed here.
+- **Revocation is not checked.** A certificate that a CA has already revoked still reads as
+  valid until its expiry date.
+- **TLS 1.0/1.1 is tested by offering it.** When the local OpenSSL refuses to offer those
+  versions at all, the result says "not tested" rather than calling it refused.
+- The check has a time budget. If the handshake does not finish in time the result says
+  "TLS not checked", which is not a pass.
+
 ## Author
 
-Ahmed Sobhy, [portfolio](https://ahmedsobhy28.github.io/portfolio-redesign/).
+Ahmed Sobhy, [portfolio](https://ahmedsobhy28.github.io/portfolio/).
