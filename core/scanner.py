@@ -40,7 +40,19 @@ def checked_hop(url, allowed_ports=None):
 
 
 def check_security_headers(url, allowed_ports=None):
-    """Missing header names, or None when the site did not answer at all.
+    """What the final page of a URL is missing, plus the status it answered with.
+
+    Returns a dict, never a bare list, because the caller has to be able to tell
+    three different things apart:
+
+      {"ok": True,  "missing": [...], "status": 200, "final_url": "...",
+       "report_only_csp": False}
+      {"ok": False, "reason": "unreachable"}
+      {"ok": False, "reason": "too_many_redirects"}
+
+    The status matters: a 404 page answers with its own headers, and those are
+    not the site's headers. Reporting a 404 page's missing headers as if they
+    belonged to the site is how a scanner tells a lie without making a mistake.
 
     Redirects are followed by hand, at most three, and every hop is validated
     again: a public site that redirects to 127.0.0.1 or to a cloud metadata
@@ -48,7 +60,8 @@ def check_security_headers(url, allowed_ports=None):
     Raises BlockedTarget when a redirect points somewhere that is not scanned.
     """
     current = url
-    for _ in range(MAX_REDIRECTS + 1):
+    hops = 0
+    while True:
         try:
             response = requests.get(
                 current,
@@ -58,19 +71,36 @@ def check_security_headers(url, allowed_ports=None):
                 allow_redirects=False,
             )
         except requests.RequestException:
-            return None
+            return {"ok": False, "reason": "unreachable"}
 
         with response:
             if response.is_redirect:
                 location = response.headers.get("Location", "")
                 if not location:
-                    return None
+                    return {"ok": False, "reason": "unreachable"}
+                if hops >= MAX_REDIRECTS:
+                    # The site answered; it just keeps redirecting. Saying it
+                    # "did not answer" would be wrong.
+                    return {"ok": False, "reason": "too_many_redirects"}
                 current = checked_hop(urljoin(current, location), allowed_ports)
+                hops += 1
                 continue
-            present = {name.lower() for name in response.headers}
-            return [header for header in SECURITY_HEADERS if header.lower() not in present]
 
-    return None
+            present = {name.lower() for name in response.headers}
+            missing = [header for header in SECURITY_HEADERS if header.lower() not in present]
+            return {
+                "ok": True,
+                "missing": missing,
+                "status": response.status_code,
+                "final_url": current,
+                # A report-only policy reports violations and blocks nothing, so
+                # it is still a missing control, but the visitor deserves to know
+                # the site has one running in report mode.
+                "report_only_csp": (
+                    "content-security-policy" in missing
+                    and "content-security-policy-report-only" in present
+                ),
+            }
 
 
 # A path that cannot exist, used as the control for the path check.
