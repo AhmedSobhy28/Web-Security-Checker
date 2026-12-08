@@ -115,29 +115,53 @@ def scan_target(url: str, request: Request):
 
     open_ports = scan_ports(ip_address)
     try:
-        missing_headers = check_security_headers(target, allowed_ports=ALLOWED_PORTS)
+        result = check_security_headers(target, allowed_ports=ALLOWED_PORTS)
     except BlockedTarget as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    if missing_headers is None:
-        # The site did not answer: say so instead of calling it secure.
+    if not result["ok"]:
+        # Two different failures, two different sentences. "It did not answer"
+        # is false for a site that answered five redirects.
+        message = (
+            "The address redirected more than three times, so the page it ends on was not checked."
+            if result["reason"] == "too_many_redirects"
+            else "The site did not answer, so its headers could not be checked."
+        )
         return {
             "status": "error",
-            "message": "The site did not answer, so its headers could not be checked.",
+            "message": message,
             "target_url": target,
+            "final_url": None,
+            "status_code": None,
+            "notes": [],
             "ip_address": ip_address,
             "open_ports": open_ports,
             "missing_headers": [],
             "hidden_directories": [],
         }
 
+    missing = result["missing"]
+    notes = []
+    if result["status"] >= 400:
+        notes.append(
+            f"This address answered HTTP {result['status']}, so these headers belong to that error page, "
+            "not to the page a visitor would land on. Check the address before trusting the result."
+        )
+    if result["report_only_csp"]:
+        notes.append(
+            "Content-Security-Policy is running in report-only mode here: it reports violations but blocks nothing."
+        )
+
     return {
-        "status": "danger" if missing_headers else "secure",
-        "message": "Missing security headers found." if missing_headers else "All checked headers are present.",
+        "status": "danger" if missing else "secure",
+        "message": "Missing security headers found." if missing else "All checked headers are present.",
         "target_url": target,
+        "final_url": result["final_url"],
+        "status_code": result["status"],
+        "notes": notes,
         "ip_address": ip_address,
         "open_ports": open_ports,
-        "missing_headers": missing_headers,
+        "missing_headers": missing,
         "hidden_directories": [],
     }
 
